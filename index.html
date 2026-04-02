@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interview Coach — AI Socratic Trainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg:        #0c0d0f;
+    --surface:   #13151a;
+    --surface2:  #1a1d24;
+    --border:    rgba(255,255,255,0.07);
+    --amber:     #f59e0b;
+    --amber-dim: rgba(245,158,11,0.12);
+    --amber-glow:rgba(245,158,11,0.25);
+    --text:      #e8e6e1;
+    --muted:     #6b7280;
+    --green:     #34d399;
+    --red:       #f87171;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Outfit', sans-serif;
+    font-weight: 400;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  /* ── Noise overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── Layout ── */
+  #app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(12,13,15,0.85);
+    backdrop-filter: blur(14px);
+    flex-shrink: 0;
+    /* Added to fix the dropdown overlap issue */
+    position: relative;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-mark {
+    width: 36px; height: 36px;
+    border: 1.5px solid var(--amber);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px;
+    box-shadow: 0 0 18px var(--amber-glow), inset 0 0 10px var(--amber-dim);
+  }
+
+  .logo-text {
+    font-family: 'DM Serif Display', serif;
+    font-size: 20px;
+    color: var(--text);
+    letter-spacing: -0.3px;
+  }
+
+  .logo-sub { font-size: 11px; color: var(--muted); letter-spacing: 1.5px; text-transform: uppercase; margin-top: 1px; }
+
+  .header-right { display: flex; align-items: center; gap: 10px; }
+
+  .badge {
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  .badge-round {
+    background: var(--amber-dim);
+    border: 1px solid rgba(245,158,11,0.3);
+    color: var(--amber);
+    display: none;
+  }
+
+  .btn {
+    padding: 8px 18px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--muted);
+    font-family: 'Outfit', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.18s;
+    display: none;
+  }
+  .btn:hover { border-color: rgba(245,158,11,0.4); color: var(--amber); background: var(--amber-dim); }
+
+  /* ── Language switcher ── */
+  .lang-switcher { position: relative; display: inline-block; }
+  .lang-btn {
+    padding: 7px 14px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface2);
+    color: var(--text); font-family: 'Outfit', sans-serif;
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: all 0.18s; display: flex; align-items: center; gap: 6px;
+  }
+  .lang-btn:hover { border-color: rgba(245,158,11,0.4); color: var(--amber); background: var(--amber-dim); }
+  .lang-dropdown {
+    display: none; position: absolute; top: calc(100% + 8px); right: 0;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; z-index: 200;
+    min-width: 165px; box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+  .lang-dropdown.open { display: block; animation: fadeUp 0.15s ease both; }
+  .lang-option {
+    padding: 10px 16px; cursor: pointer; font-size: 13px; color: var(--muted);
+    display: flex; align-items: center; gap: 10px;
+    transition: all 0.15s; font-family: 'Outfit', sans-serif;
+  }
+  .lang-option:hover { background: var(--amber-dim); color: var(--amber); }
+  .lang-option.active { color: var(--amber); background: var(--amber-dim); }
+
+  /* ── Main area ── */
+  main { flex: 1; display: flex; flex-direction: column; position: relative; }
+
+  /* ── Landing ── */
+  #landing {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 40px 24px; gap: 48px;
+    animation: fadeUp 0.5s ease both;
+  }
+
+  .hero { text-align: center; max-width: 560px; }
+
+  .hero-eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 14px;
+    border: 1px solid rgba(245,158,11,0.25);
+    border-radius: 20px;
+    background: var(--amber-dim);
+    color: var(--amber);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+
+  .hero h1 {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(36px, 6vw, 58px);
+    line-height: 1.1;
+    letter-spacing: -1px;
+    color: var(--text);
+    margin-bottom: 16px;
+  }
+
+  .hero h1 em {
+    font-style: italic;
+    color: var(--amber);
+  }
+
+  .hero p {
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--muted);
+    max-width: 420px;
+    margin: 0 auto;
+  }
+
+  /* ── Round cards ── */
+  .rounds { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 680px; }
+
+  .round-card {
+    flex: 1; min-width: 180px; max-width: 200px;
+    padding: 24px 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    cursor: pointer;
+    transition: all 0.22s cubic-bezier(0.22,1,0.36,1);
+    text-align: center;
+    position: relative; overflow: hidden;
+  }
+
+  .round-card::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 50% 0%, var(--card-glow, rgba(245,158,11,0.1)) 0%, transparent 70%);
+    opacity: 0; transition: opacity 0.22s;
+  }
+
+  .round-card:hover { border-color: var(--amber); transform: translateY(-4px); box-shadow: 0 12px 40px rgba(245,158,11,0.15); }
+  .round-card:hover::before { opacity: 1; }
+
+  .round-icon { font-size: 28px; margin-bottom: 12px; }
+  .round-num { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; }
+  .round-title { font-family: 'DM Serif Display', serif; font-size: 18px; color: var(--text); margin-bottom: 6px; }
+  .round-desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+  .role-row {
+    display: flex; gap: 10px; width: 100%; max-width: 480px;
+  }
+
+  .role-input {
+    flex: 1;
+    padding: 11px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: 'Outfit', sans-serif;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.18s;
+  }
+  .role-input::placeholder { color: var(--muted); }
+  .role-input:focus { border-color: rgba(245,158,11,0.5); }
+
+  .btn-primary {
+    padding: 11px 22px;
+    border-radius: 10px;
+    border: none;
+    background: var(--amber);
+    color: #0c0d0f;
+    font-family: 'Outfit', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s;
+    white-space: nowrap;
+  }
+  .btn-primary:hover { background: #fbbf24; box-shadow: 0 6px 20px var(--amber-glow); }
+
+  /* ── Chat ── */
+  #chat { flex: 1; display: none; flex-direction: column; height: calc(100vh - 73px); position: sticky; top: 73px; }
+
+  .messages {
+    flex: 1; overflow-y: auto;
+    padding: 32px;
+    display: flex; flex-direction: column; gap: 20px;
+    scroll-behavior: smooth;
+  }
+
+  .messages::-webkit-scrollbar { width: 4px; }
+  .messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
+
+  .msg { display: flex; gap: 12px; animation: fadeUp 0.3s ease both; }
+  .msg.user { flex-direction: row-reverse; }
+
+  .msg-avatar {
+    width: 32px; height: 32px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; flex-shrink: 0; margin-top: 2px;
+  }
+
+  .msg.assistant .msg-avatar {
+    background: var(--amber-dim);
+    border: 1px solid rgba(245,158,11,0.25);
+  }
+
+  .msg.user .msg-avatar {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+  }
+
+  .msg-bubble {
+    max-width: 68%;
+    padding: 13px 17px;
+    font-size: 14.5px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .msg.assistant .msg-bubble {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px 14px 14px 14px;
+    color: var(--text);
+  }
+
+  .msg.user .msg-bubble {
+    background: var(--amber);
+    border-radius: 14px 4px 14px 14px;
+    color: #0c0d0f;
+    font-weight: 500;
+  }
+
+  /* ── Typing ── */
+  .typing-wrap { display: flex; gap: 12px; align-items: flex-end; }
+  .typing {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px 14px 14px 14px;
+    padding: 14px 18px;
+    display: flex; gap: 5px; align-items: center;
+  }
+  .typing span {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--amber);
+    animation: bounce 1.2s ease-in-out infinite;
+  }
+  .typing span:nth-child(2) { animation-delay: 0.2s; }
+  .typing span:nth-child(3) { animation-delay: 0.4s; }
+
+  /* ── Input bar ── */
+  .input-bar {
+    padding: 20px 32px;
+    border-top: 1px solid var(--border);
+    background: rgba(12,13,15,0.9);
+    backdrop-filter: blur(14px);
+    display: flex; gap: 12px; align-items: flex-end;
+    flex-shrink: 0;
+  }
+
+  .input-wrap {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 16px;
+    transition: border-color 0.18s;
+    display: flex; gap: 10px; align-items: flex-end;
+  }
+  .input-wrap:focus-within { border-color: rgba(245,158,11,0.45); }
+
+  textarea#msgInput {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-family: 'Outfit', sans-serif; font-size: 14.5px;
+    line-height: 1.6; resize: none; max-height: 120px;
+    scrollbar-width: none;
+  }
+  textarea#msgInput::placeholder { color: var(--muted); }
+
+  .send-btn {
+    width: 36px; height: 36px; border-radius: 8px;
+    background: var(--amber); border: none;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    transition: all 0.18s;
+    font-size: 15px;
+  }
+  .send-btn:hover { background: #fbbf24; box-shadow: 0 4px 14px var(--amber-glow); }
+  .send-btn:disabled { background: var(--surface2); cursor: not-allowed; opacity: 0.5; }
+
+  .hint {
+    font-size: 11px; color: var(--muted); text-align: center;
+    padding: 0 32px 14px;
+    flex-shrink: 0;
+  }
+
+  /* ── Sidebar / quick tips ── */
+  .quick-tips {
+    padding: 8px 32px 0;
+    display: none; gap: 8px; flex-wrap: wrap;
+  }
+  .tip-chip {
+    padding: 5px 12px; border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted); font-size: 12px;
+    cursor: pointer; transition: all 0.15s;
+    font-family: 'Outfit', sans-serif;
+  }
+  .tip-chip:hover { border-color: rgba(245,158,11,0.3); color: var(--amber); }
+
+  /* ── Keyframes ── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes bounce {
+    0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+    40%           { transform: translateY(-6px); opacity: 1; }
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 600px) {
+    header { padding: 14px 18px; }
+    .messages { padding: 20px 16px; }
+    .input-bar { padding: 14px 16px; }
+    .msg-bubble { max-width: 84%; }
+    .rounds { flex-direction: column; align-items: center; }
+    .round-card { max-width: 90%; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="logo">
+      <div class="logo-mark">🎯</div>
+      <div>
+        <div class="logo-text">Interview Coach</div>
+        <div class="logo-sub">Socratic AI Trainer</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="lang-switcher">
+        <button class="lang-btn" onclick="toggleLangMenu()" id="langBtn">
+          <span id="langFlag">🌐</span>
+          <span id="langLabel">EN</span>
+          <span style="font-size:10px; opacity:0.6;">▾</span>
+        </button>
+        <div class="lang-dropdown" id="langDropdown">
+          <div class="lang-option active" data-code="en" data-label="EN">🌐 English</div>
+          <div class="lang-option" data-code="es" data-label="ES">ES Español</div>
+          <div class="lang-option" data-code="tr" data-label="TR">TR Türkçe</div>
+          <div class="lang-option" data-code="hi" data-label="HI">HI हिन्दी</div>
+          <div class="lang-option" data-code="fr" data-label="FR">FR Français</div>
+        </div>
+      </div>
+      <span class="badge badge-round" id="roundBadge">—</span>
+      <button class="btn" id="newSessionBtn" onclick="resetSession()">↺ New Session</button>
+    </div>
+  </header>
+
+  <main>
+
+    <div id="landing">
+      <div class="hero">
+        <div class="hero-eyebrow">⚡ Powered by Groq + LLaMA 3.3</div>
+        <h1>Master the interview.<br><em>Think out loud.</em></h1>
+        <p>A Socratic AI coach that sharpens your reasoning — not just your memory. Pick a round and start thinking.</p>
+      </div>
+
+      <div class="rounds">
+        <div class="round-card" onclick="startSession('Behavioral / First Round', null)" style="--card-glow: rgba(52,211,153,0.12)">
+          <div class="round-icon">👤</div>
+          <div class="round-num">Round 01</div>
+          <div class="round-title">Behavioral</div>
+          <div class="round-desc">STAR stories, leadership, teamwork & self-presentation</div>
+        </div>
+        <div class="round-card" onclick="startSession('Technical / Second Round', null)" style="--card-glow: rgba(96,165,250,0.12)">
+          <div class="round-icon">⚙️</div>
+          <div class="round-num">Round 02</div>
+          <div class="round-title">Technical</div>
+          <div class="round-desc">DSA, algorithms, complexity & debugging trade-offs</div>
+        </div>
+        <div class="round-card" onclick="startSession('System Design / Third Round', null)" style="--card-glow: rgba(251,146,60,0.12)">
+          <div class="round-icon">🏗️</div>
+          <div class="round-num">Round 03</div>
+          <div class="round-title">System Design</div>
+          <div class="round-desc">Architecture, scalability, databases & real-world constraints</div>
+        </div>
+      </div>
+
+      <div class="role-row">
+        <input id="roleInput" class="role-input" type="text" placeholder="Or enter job role (e.g. Senior Backend Engineer at Stripe)…" />
+        <button class="btn-primary" onclick="startWithRole()">Start →</button>
+      </div>
+    </div>
+
+    <div id="chat">
+      <div class="quick-tips" id="quickTips">
+        <button class="tip-chip" onclick="sendQuick('Can you give me a harder follow-up?')">Harder follow-up</button>
+        <button class="tip-chip" onclick="sendQuick('I need a hint')">Need a hint</button>
+        <button class="tip-chip" onclick="sendQuick('Can we move to a different question?')">New question</button>
+        <button class="tip-chip" onclick="sendQuick('end session')">End &amp; get feedback</button>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="input-bar">
+        <div class="input-wrap">
+          <textarea id="msgInput" rows="1" placeholder="Type your answer… (Shift+Enter for newline)" onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+          <button class="send-btn" id="sendBtn" onclick="sendMessage()">➤</button>
+        </div>
+      </div>
+      <div class="hint">Type <strong>"end session"</strong> or <strong>"give feedback"</strong> to get your performance score.</div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  const API = '';  // empty = same origin (FastAPI serves this file)
+  let sessionId = null;
+  let isLoading = false;
+
+  // ── Session ──────────────────────────────────────────────────────────────
+  async function startSession(roundType, jobRole) {
+    showChat();
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/api/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ round_type: roundType, job_role: jobRole, language: LANG_INSTRUCTIONS[selectedLang] }),
+      });
+      const data = await res.json();
+      sessionId = data.session_id;
+      document.getElementById('roundBadge').textContent = roundType || jobRole || 'Custom';
+      document.getElementById('roundBadge').style.display = 'inline-flex';
+      // Load first assistant message
+      const hist = await fetch(`${API}/api/sessions/${sessionId}/history`).then(r => r.json());
+      hist.forEach(m => appendMessage(m.role, m.content));
+    } catch(e) {
+      appendMessage('assistant', '⚠️ Could not connect to the server. Make sure FastAPI is running on port 8000.');
+    }
+    setLoading(false);
+  }
+
+  function startWithRole() {
+    const role = document.getElementById('roleInput').value.trim();
+    startSession(null, role || null);
+  }
+
+  // ── Messaging ─────────────────────────────────────────────────────────────
+  async function sendMessage() {
+    if (isLoading || !sessionId) return;
+    const ta = document.getElementById('msgInput');
+    const text = ta.value.trim();
+    if (!text) return;
+    ta.value = ''; ta.style.height = 'auto';
+    appendMessage('user', text);
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId, content: text }),
+      });
+      const data = await res.json();
+      appendMessage('assistant', data.content);
+    } catch(e) {
+      appendMessage('assistant', '⚠️ Network error — please try again.');
+    }
+    setLoading(false);
+  }
+
+  function sendQuick(text) {
+    document.getElementById('msgInput').value = text;
+    sendMessage();
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  }
+
+  function autoResize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+  }
+
+  // ── DOM helpers ───────────────────────────────────────────────────────────
+  function appendMessage(role, content) {
+    const wrap = document.getElementById('messages');
+    // Remove typing indicator if present
+    const typing = document.getElementById('typingIndicator');
+    if (typing) typing.remove();
+
+    const div = document.createElement('div');
+    div.className = `msg ${role}`;
+    div.innerHTML = `
+      <div class="msg-avatar">${role === 'assistant' ? '🤖' : '🧑'}</div>
+      <div class="msg-bubble">${escapeHtml(content)}</div>
+    `;
+    wrap.appendChild(div);
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+
+  function showTyping() {
+    const wrap = document.getElementById('messages');
+    const el = document.createElement('div');
+    el.id = 'typingIndicator';
+    el.className = 'typing-wrap';
+    el.innerHTML = `
+      <div class="msg-avatar" style="width:32px;height:32px;border-radius:8px;background:var(--amber-dim);border:1px solid rgba(245,158,11,0.25);display:flex;align-items:center;justify-content:center;font-size:14px;">🤖</div>
+      <div class="typing"><span></span><span></span><span></span></div>
+    `;
+    wrap.appendChild(el);
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+
+  function setLoading(val) {
+    isLoading = val;
+    document.getElementById('sendBtn').disabled = val;
+    if (val) showTyping();
+    else {
+      const t = document.getElementById('typingIndicator');
+      if (t) t.remove();
+    }
+  }
+
+  function showChat() {
+    document.getElementById('landing').style.display = 'none';
+    const chat = document.getElementById('chat');
+    chat.style.display = 'flex';
+    document.getElementById('quickTips').style.display = 'flex';
+    document.getElementById('newSessionBtn').style.display = 'inline-flex';
+    document.getElementById('msgInput').focus();
+  }
+
+  function resetSession() {
+    sessionId = null;
+    document.getElementById('messages').innerHTML = '';
+    document.getElementById('chat').style.display = 'none';
+    document.getElementById('quickTips').style.display = 'none';
+    document.getElementById('landing').style.display = 'flex';
+    document.getElementById('newSessionBtn').style.display = 'none';
+    document.getElementById('roundBadge').style.display = 'none';
+    document.getElementById('roleInput').value = '';
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/\n/g,'<br>');
+  }
+
+  // Enter key on role input
+  document.getElementById('roleInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') startWithRole();
+  });
+
+  // ── Language switcher ─────────────────────────────────────────────────────
+  let selectedLang = 'en';
+  const LANG_INSTRUCTIONS = {
+    en: 'Respond in English.',
+    es: 'Responde en español.',
+    tr: 'Türkçe yanıt ver.',
+    hi: 'हिन्दी में जवाब दें।',
+    fr: 'Réponds en français.',
+  };
+
+  function toggleLangMenu() {
+    document.getElementById('langDropdown').classList.toggle('open');
+  }
+
+  // Use event delegation on the dropdown container
+  document.getElementById('langDropdown').addEventListener('click', function(e) {
+    const option = e.target.closest('.lang-option');
+    if (!option) return;
+    const code = option.dataset.code;
+    const label = option.dataset.label;
+    selectedLang = code;
+    document.getElementById('langFlag').textContent = '🌐';
+    document.getElementById('langLabel').textContent = label;
+    document.querySelectorAll('.lang-option').forEach(el => el.classList.remove('active'));
+    option.classList.add('active');
+    document.getElementById('langDropdown').classList.remove('open');
+  });
+
+  // Close dropdown when clicking outside
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.lang-switcher')) {
+      document.getElementById('langDropdown').classList.remove('open');
+    }
+  });
+</script>
+</body>
+</html>
